@@ -179,3 +179,31 @@ export interface MetricsAvailable {
 export type Metrics = { available: false } | MetricsAvailable;
 
 export interface PipelineRun { status: string; issued_at: string; n_forecasts: number; n_alert_drafts: number }
+
+export type EventSeverity = 'watch' | 'warning' | 'severe';
+export interface FloodEvent {
+  id: number;
+  subbasin_id: number;
+  event_date: string;
+  severity: EventSeverity;
+  source: string;
+  note: string | null;
+  verified: boolean;
+  reported_by: number | null;
+  created_at: string;
+}
+
+export interface ThresholdPair { watch: number; warning: number }
+export interface ThresholdOverride extends ThresholdPair {
+  subbasin_id: number | null;
+  updated_by?: string | null;
+  updated_at?: string | null;
+}
+export interface ThresholdSettings {
+  default: ThresholdPair;
+  overrides: ThresholdOverride[];
+}
+
+export interface AdminUser extends User {
+  active: boolean;
+}

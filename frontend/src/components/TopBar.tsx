@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Menu as MenuIcon, X, Home, Map as MapIcon, Layers, BellRing, BarChart3, Workflow, Database, Info, LogIn, LogOut, ArrowRight, ScrollText } from 'lucide-react';
+import { Menu as MenuIcon, X, Home, Map as MapIcon, Layers, BellRing, BarChart3, Workflow, Database, Info, LogIn, LogOut, ArrowRight, ScrollText, ClipboardList, Settings } from 'lucide-react';
 import { Logo } from './Logo';
 import { useStatus } from '../api/hooks';
 import { useAuth } from '../auth/AuthContext';
@@ -88,11 +88,27 @@ export function TopBar() {
                   </li>
                 ))}
                 {user && (
-                  <li>
-                    <NavLink to="/audit" className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${isActive ? 'bg-brand-tint text-brand-dark' : 'text-ink hover:bg-brand-soft'}`}>
-                      <ScrollText className="h-[18px] w-[18px] text-brand" aria-hidden />Audit Log
-                    </NavLink>
-                  </li>
+                  <>
+                    <li>
+                      <NavLink to="/events" className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${isActive ? 'bg-brand-tint text-brand-dark' : 'text-ink hover:bg-brand-soft'}`}>
+                        <ClipboardList className="h-[18px] w-[18px] text-brand" aria-hidden />Flood Events
+                      </NavLink>
+                    </li>
+                    {(user.role === 'official' || user.role === 'admin') && (
+                      <li>
+                        <NavLink to="/audit" className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${isActive ? 'bg-brand-tint text-brand-dark' : 'text-ink hover:bg-brand-soft'}`}>
+                          <ScrollText className="h-[18px] w-[18px] text-brand" aria-hidden />Audit Log
+                        </NavLink>
+                      </li>
+                    )}
+                    {user.role === 'admin' && (
+                      <li>
+                        <NavLink to="/admin" className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${isActive ? 'bg-brand-tint text-brand-dark' : 'text-ink hover:bg-brand-soft'}`}>
+                          <Settings className="h-[18px] w-[18px] text-brand" aria-hidden />Admin Console
+                        </NavLink>
+                      </li>
+                    )}
+                  </>
                 )}
               </ul>
               <div className="my-2 border-t border-brand-line/70" />

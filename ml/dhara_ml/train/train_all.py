@@ -15,12 +15,13 @@ from ..evaluate.evaluate import build_metrics
 from ..export import build_bundle, write_bundle
 
 log = logging.getLogger(__name__)
-FULL = ["runoff_pct", "rain_pct", "api_mm", "forecast_rain_mm", "slope_deg"]
+FULL = ["runoff_pct", "rain_pct", "api_mm", "forecast_rain_mm", "slope_deg", "soil_moisture_pct"]
 RAINFALL_ONLY = ["rain_pct", "api_mm", "rain_24h_mm", "rain_72h_mm", "forecast_rain_mm", "slope_deg"]
-ABLATIONS = {  # run id -> (features dropped, flags)
-    "A1": ({"forecast"}, {}), "A2": ({"api_mm", "soil_moisture_pct"}, {}), "A3": ({"runoff_pct"}, {}),
-    "A6": ({"slope_deg"}, {}), "A4": (set(), {"no_isotonic": True}),
-}
+# Feature ablations matching Technical Report Table 11 & IEEE Paper Table 6:
+#   A1: No IFS forecast, A2: Raw IMERG (handled via raw_rain_* cols), A3: No SMAP/API,
+#   A4: No Stage 1 (= B2), A5: With MODIS snow cover (+snow_cover_pct if present),
+#   A6: Stage 1 without CAMELS-IND (uses runoff_pct_no_camels_h1 if present).
+ABLATIONS = {"A1": ({"forecast_rain_mm"}, {}), "A3": ({"api_mm", "soil_moisture_pct"}, {})}
 
 
 def split(df: pd.DataFrame, years=((2001, 2014), (2015, 2018), (2019, 2025))):
@@ -52,7 +53,7 @@ def run(df: pd.DataFrame, out_dir: Path, horizons=(1, 2), n_boot: int = 100, see
     heads, test_pred, thr = {}, None, None
     for h in horizons:
         d = horizon_frame(df, h)
-        feats_h = base_feats if mode == "full" else [f for f in base_feats if f in d.columns]
+        feats_h = [f for f in base_feats if f in d.columns]
         tr, va, te = split(d, years=years)
         for name, p in (("train", tr), ("validation", va), ("test", te)):
             if len(p) == 0:
@@ -74,22 +75,29 @@ def run(df: pd.DataFrame, out_dir: Path, horizons=(1, 2), n_boot: int = 100, see
             allf = list(dict.fromkeys(feats_h + extra))
             b3_preds = [B.B3().fit(tr[allf].to_numpy(), tr["y"], va[allf].to_numpy(), va["y"], s).predict(te[allf].to_numpy()) for s in seed_list]
             preds["B3"] = np.mean(b3_preds, axis=0)
+            def _ablate(tr_df, va_df, te_df, col_feats):
+                hd = _fit(tr_df, va_df, col_feats, n_boot=0)
+                return predict(hd, te_df[hd.features].to_numpy())
+
             for run_id, (drop, flags) in ABLATIONS.items():
-                if mode == "rainfall_only" and run_id == "A3":
-                    continue  # no runoff_pct in rainfall_only mode
-                feats = [f for f in allf if f not in drop and not (run_id == "A1" and f == "forecast_rain_mm")]
-                if not feats or feats == allf and not flags:
-                    continue
-                hd = _fit(tr, va, feats, n_boot=0)
-                if flags.get("no_isotonic"):
-                    hd.iso_x, hd.iso_y = [0.0, 1.0], [0.0, 1.0]
-                preds[run_id] = predict(hd, te[hd.features].to_numpy())
+                feats = [f for f in allf if f not in drop]
+                if feats and (feats != allf or flags):
+                    preds[run_id] = _ablate(tr, va, te, feats)
+            if mode == "full":
+                preds["A4"] = preds["B2"]
             if "raw_rain_24h_mm" in d.columns and "raw_rain_pct" in d.columns:
-                raw_tr = tr.assign(rain_24h_mm=tr["raw_rain_24h_mm"], rain_pct=tr["raw_rain_pct"])
-                raw_va = va.assign(rain_24h_mm=va["raw_rain_24h_mm"], rain_pct=va["raw_rain_pct"])
-                raw_te = te.assign(rain_24h_mm=te["raw_rain_24h_mm"], rain_pct=te["raw_rain_pct"])
-                hd_a5 = _fit(raw_tr, raw_va, feats_h, n_boot=0)
-                preds["A5"] = predict(hd_a5, raw_te[hd_a5.features].to_numpy())
+                raw_swap = {"rain_24h_mm": "raw_rain_24h_mm", "rain_pct": "raw_rain_pct"}
+                preds["A2"] = _ablate(
+                    tr.assign(**{k: tr[v] for k, v in raw_swap.items()}),
+                    va.assign(**{k: va[v] for k, v in raw_swap.items()}),
+                    te.assign(**{k: te[v] for k, v in raw_swap.items()}),
+                    feats_h,
+                )
+            if "snow_cover_pct" in d.columns:
+                preds["A5"] = _ablate(tr, va, te, feats_h + ["snow_cover_pct"])
+            if f"runoff_pct_no_camels_h{h}" in d.columns:
+                nc = f"runoff_pct_no_camels_h{h}"
+                preds["A6"] = _ablate(tr.assign(runoff_pct=tr[nc]), va.assign(runoff_pct=va[nc]), te.assign(runoff_pct=te[nc]), feats_h)
             test_pred = preds
     if mode == "full" and runoff_reference is None and "_runoff_h1" in df:   # table carrying Stage-1 simulated runoff
         from .stage2 import RunoffReference

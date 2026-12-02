@@ -1,6 +1,7 @@
 import type {
-  Alert, AlertSummary, AuditEntry, AuditVerify, Channel, DataSource, HistoryPoint, Horizon, LatestForecast,
-  LoginResponse, Metrics, PipelineRun, SubbasinCollection, SubbasinDetail, SystemStatus, User,
+  AdminUser, Alert, AlertSummary, AuditEntry, AuditVerify, Channel, DataSource, EventSeverity, FloodEvent,
+  HistoryPoint, Horizon, LatestForecast, LoginResponse, Metrics, PipelineRun, Role, SubbasinCollection,
+  SubbasinDetail, SystemStatus, ThresholdSettings, User,
 } from './types';
 
 export const API_BASE: string = ((import.meta.env?.VITE_API_BASE as string | undefined) ?? '/api').replace(/\/$/, '');
@@ -115,4 +116,17 @@ export const api = {
   audit: (limit = 100) => request<AuditEntry[]>('/audit', { query: { limit } }),
   auditVerify: () => request<AuditVerify>('/audit/verify'),
   runPipeline: () => request<PipelineRun>('/pipeline/run', { method: 'POST' }),
+  events: (verified?: boolean) => request<FloodEvent[]>('/events', { query: verified === undefined ? undefined : { verified: String(verified) } }),
+  reportEvent: (body: { subbasin_id: number; event_date: string; severity: EventSeverity; source?: string; note?: string }) =>
+    request<FloodEvent>('/events', { method: 'POST', body }),
+  verifyEvent: (id: number, verified: boolean) => request<FloodEvent>(`/events/${id}/verify`, { method: 'PATCH', body: { verified } }),
+  exportReportCsv: (days = 7) => request<string>('/reports/export', { query: { days }, raw: true }),
+  thresholds: () => request<ThresholdSettings>('/admin/thresholds'),
+  setThreshold: (body: { subbasin_id: number | null; watch: number; warning: number }) =>
+    request<{ subbasin_id: number | null; watch: number; warning: number }>('/admin/thresholds', { method: 'PUT', body }),
+  users: () => request<AdminUser[]>('/admin/users'),
+  createUser: (body: { email: string; full_name: string; role: Role; password: string }) =>
+    request<AdminUser>('/admin/users', { method: 'POST', body }),
+  patchUser: (id: number, body: { role?: Role; active?: boolean }) =>
+    request<AdminUser>(`/admin/users/${id}`, { method: 'PATCH', body }),
 };

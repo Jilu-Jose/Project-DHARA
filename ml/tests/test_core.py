@@ -223,6 +223,7 @@ def test_multiseed_a5_and_paper_subsets(tmp_path):
             "api_mm": rain * 1.2, "rain_pct": np.clip(rain / 60.0, 0, 1),
             "raw_rain_24h_mm": rain * 1.3, "raw_rain_pct": np.clip(rain / 60.0, 0, 1),
             "slope_deg": 20.0 + sb * 5.0, "elev_mean_m": 1800.0 if sb == 1 else 3600.0,
+            "snow_cover_pct": np.clip(50.0 - rain, 0, 100),
             "soil_moisture_pct": np.clip(25.0 + rain, 0, 100), "_runoff_h1": 0.4 * rain,
             "runoff_pct_h1": np.clip(rain / 60.0, 0, 1), "forecast_rain_mm_h1": rain, "y_h1": y1,
             "runoff_pct_h2": np.clip(rain / 60.0, 0, 1), "forecast_rain_mm_h2": rain, "y_h2": y2,
@@ -231,7 +232,7 @@ def test_multiseed_a5_and_paper_subsets(tmp_path):
             seeds=(0, 1, 2), years=((2018, 2020), (2021, 2021), (2022, 2023)),
             bias_metrics={"raw_rb": 0.3, "corrected_rb": 0.02})
     m = r["metrics"]
-    assert any(a["run"] == "A5" for a in m["ablation"])
+    assert {"A1", "A2", "A3", "A4", "A5"} <= {a["run"] for a in m["ablation"]}
     sub_names = {s["name"] for s in m["subsets"]}
     assert {"July 2023", "Excluding 2023", "Elevation < 2000 m"} & sub_names
     assert m["bias_correction"]["corrected_rb"] == 0.02

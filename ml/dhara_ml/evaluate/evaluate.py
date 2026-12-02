@@ -12,8 +12,8 @@ from . import metrics as M
 from .stop_rule import stop_rule
 
 NAMES = {"A0": "DHARA (A0)", "B0": "Climatology (B0)", "B1": "IMD rule (B1)", "B2": "Rainfall-only logistic (B2)", "B3": "Gradient boosting (B3)",
-         "A1": "No IFS forecast", "A2": "No soil moisture / API", "A3": "No runoff percentile", "A4": "No isotonic calibration",
-         "A5": "No bias correction", "A6": "No static terrain"}
+         "A1": "No IFS forecast", "A2": "Raw IMERG (no bias correction)", "A3": "No SMAP / API", "A4": "No Stage 1 (= B2)",
+         "A5": "With MODIS snow cover", "A6": "Stage 1 without CAMELS-IND"}
 
 
 def _nn(x):

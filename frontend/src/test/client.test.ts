@@ -36,4 +36,13 @@ describe('api client', () => {
     vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('fail'));
     await expect(api.status()).rejects.toMatchObject({ status: 0 });
   });
+  it('supports events, thresholds, users, and CSV export endpoints', async () => {
+    tokenStore.set('tok');
+    const f = vi.spyOn(globalThis, 'fetch').mockResolvedValue(ok([]));
+    await api.events(true);
+    expect(f.mock.calls[0][0]).toBe('/api/events?verified=true');
+    f.mockResolvedValueOnce(new Response('a,b\n1,2\n', { status: 200 }));
+    expect(await api.exportReportCsv(14)).toBe('a,b\n1,2\n');
+    expect(f.mock.calls[1][0]).toBe('/api/reports/export?days=14');
+  });
 });

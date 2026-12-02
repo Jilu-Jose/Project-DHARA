@@ -145,7 +145,7 @@ export default function Alerts() {
   return (
     <>
       <PageHeader eyebrow="Alert review and dispatch" title="Review draft alerts"
-        actions={<div className="flex gap-2"><Link to="/audit" className="btn-outline"><ScrollText className="h-4 w-4" aria-hidden />Audit log</Link><button type="button" className="btn-ghost" onClick={() => { summary.refetch(); list.refetch(); }}><RefreshCw className="h-4 w-4" aria-hidden />Refresh</button></div>}>
+        actions={<div className="flex flex-wrap gap-2"><Link to="/events" className="btn-outline">Observed events</Link><Link to="/audit" className="btn-outline"><ScrollText className="h-4 w-4" aria-hidden />Audit log</Link><button type="button" className="btn-ghost" onClick={() => { summary.refetch(); list.refetch(); }}><RefreshCw className="h-4 w-4" aria-hidden />Refresh</button></div>}>
         Signed in as {user?.full_name} ({user?.role}). Nothing is sent until an official approves and dispatches it.
       </PageHeader>
       <div className="container-x py-8">
