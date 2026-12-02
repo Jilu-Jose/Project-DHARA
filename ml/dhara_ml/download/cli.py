@@ -73,7 +73,7 @@ def fetch_imdlib(dest: Path, start: str, end: str) -> list[Path]:
     import imdlib as imd
     dest.mkdir(parents=True, exist_ok=True)
     imd.get_data("rain", int(start[:4]), int(end[:4]), fn_format="yearwise", file_dir=str(dest))
-    return list(dest.glob("*.grd"))
+    return list(dest.rglob("*.grd"))
 
 
 def run_download(a) -> int:
