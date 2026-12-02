@@ -175,3 +175,30 @@ def test_rainfall_only_train_and_export(tmp_path):
     b = json.loads((tmp_path / "model_bundle.json").read_text())
     assert b["mode"] == "rainfall_only" and b["runoff_reference"] == {}
     assert validate_bundle(b) == []
+
+
+def test_sparse_events_feasibility_and_thresholds(tmp_path):
+    from dhara_ml.train.train_all import run
+    rng = np.random.default_rng(7)
+    dates = pd.date_range("2010-01-01", "2020-12-31", freq="D")
+    rows = []
+    for sb in range(1, 5):
+        n = len(dates)
+        rain = rng.gamma(1.0, 5.0, n)
+        y1 = np.zeros(n)
+        y2 = np.zeros(n)
+        if sb == 1:
+            y1[[100, 500, 1000, 1500, 2000, 2500, 2950, 3100, 3300, 3700]] = 1.0
+            y2[[101, 501, 1001, 1501, 2001, 2501, 2951, 3101, 3301, 3701]] = 1.0
+            rain[[100, 500, 1000, 1500, 2000, 2500, 2950, 3100, 3300, 3700]] += 80.0
+        rows.append(pd.DataFrame({
+            "date": dates, "subbasin_id": sb, "rain_24h_mm": rain,
+            "rain_72h_mm": pd.Series(rain).rolling(3, min_periods=1).sum().to_numpy(),
+            "api_mm": rain * 1.3, "rain_pct": np.clip(rain / 100.0, 0, 1), "slope_deg": 25.0,
+            "forecast_rain_mm_h1": rain, "y_h1": y1, "forecast_rain_mm_h2": rain, "y_h2": y2,
+        }))
+    run(pd.concat(rows, ignore_index=True), tmp_path, n_boot=5, eval_boot=10,
+        mode="rainfall_only", years=((2010, 2016), (2017, 2018), (2019, 2020)))
+    b = json.loads((tmp_path / "model_bundle.json").read_text())
+    assert len(b["heads"]["1"]["features"]) == 1
+    assert validate_bundle(b) == []

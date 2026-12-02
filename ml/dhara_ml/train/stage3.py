@@ -98,7 +98,8 @@ def cost_loss_threshold(cost: float, loss: float) -> float:
 def thresholds_from_validation(p: np.ndarray, y: np.ndarray, min_pod_watch: float = 0.8) -> dict:
     """Warning threshold = argmax CSI on validation; watch = highest threshold that still catches >= min_pod_watch of events."""
     best_t, best_csi, watch_t = 0.5, -1.0, 0.0
-    for t in np.unique(np.round(p, 4)):
+    cands = np.unique(np.round(p, 6))
+    for t in cands[cands > 0]:
         pred = p >= t
         h, f, m = int((pred & (y == 1)).sum()), int((pred & (y == 0)).sum()), int((~pred & (y == 1)).sum())
         csi = h / (h + f + m) if (h + f + m) else 0.0
@@ -106,5 +107,6 @@ def thresholds_from_validation(p: np.ndarray, y: np.ndarray, min_pod_watch: floa
             best_csi, best_t = csi, float(t)
         if h + m and h / (h + m) >= min_pod_watch:
             watch_t = max(watch_t, float(t))
-    watch_t = min(watch_t, best_t) if watch_t > 0 else best_t / 2
-    return {"watch": round(watch_t, 4), "warning": round(best_t, 4)}
+    best_t = min(max(best_t, 1e-4), 1.0)
+    watch_t = watch_t if 0 < watch_t < best_t else best_t * 0.5
+    return {"watch": round(watch_t, 6), "warning": round(best_t, 6)}

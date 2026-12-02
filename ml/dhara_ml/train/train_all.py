@@ -66,7 +66,7 @@ def run(df: pd.DataFrame, out_dir: Path, horizons=(1, 2), n_boot: int = 100, see
             preds["B0"] = B.b0_climatology(tr, te, "y")
             preds["B1"] = B.b1_rule(te["rain_24h_mm"].to_numpy(), te["forecast_rain_mm"].to_numpy())
             b2 = B.b2_head(tr[B.B2_FEATURES].to_numpy(), tr["y"].to_numpy(), va[B.B2_FEATURES].to_numpy(), va["y"].to_numpy(), n_boot=0)
-            preds["B2"] = predict(b2, te[B.B2_FEATURES].to_numpy())
+            preds["B2"] = predict(b2, te[b2.features].to_numpy())
             extra = [c for c in ("rain_24h_mm", "rain_72h_mm", "soil_moisture_pct") if c in d.columns]
             allf = list(dict.fromkeys(feats_h + extra))
             preds["B3"] = B.B3().fit(tr[allf].to_numpy(), tr["y"], va[allf].to_numpy(), va["y"], seed).predict(te[allf].to_numpy())
@@ -79,7 +79,7 @@ def run(df: pd.DataFrame, out_dir: Path, horizons=(1, 2), n_boot: int = 100, see
                 hd = _fit(tr, va, feats, n_boot=0)
                 if flags.get("no_isotonic"):
                     hd.iso_x, hd.iso_y = [0.0, 1.0], [0.0, 1.0]
-                preds[run_id] = predict(hd, te[feats].to_numpy())
+                preds[run_id] = predict(hd, te[hd.features].to_numpy())
             test_pred = preds
     if mode == "full" and runoff_reference is None and "_runoff_h1" in df:   # table carrying Stage-1 simulated runoff
         from .stage2 import RunoffReference
