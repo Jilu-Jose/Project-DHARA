@@ -35,7 +35,7 @@ sources:
     name: GPM IMERG V07 Early/Final half-hourly
     adapter: earthaccess
     short_name: GPM_3IMERGHHE  # Early run; Final is GPM_3IMERGHH
-    purpose: observed rainfall (needs free NASA Earthdata login: EARTHDATA_USERNAME / EARTHDATA_PASSWORD)
+    purpose: "observed rainfall (needs free NASA Earthdata login: EARTHDATA_USERNAME / EARTHDATA_PASSWORD)"
     verified: false
   smap_l4:
     name: SMAP L4 Global 3-hourly 9 km soil moisture
