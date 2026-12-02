@@ -1,0 +1,92 @@
+# Every entry: verified=false means the URL/collection id was written from documentation knowledge and has NOT been
+# tested by the authors. Confirm it (and licence terms) before relying on it. TODO_CONFIRM marks values to check.
+sources:
+  caravan:
+    name: Caravan (global hydrology dataset, incl. CAMELS-style basins)
+    adapter: zenodo
+    record: TODO_CONFIRM        # Caravan Zenodo record id (see https://github.com/kratzert/Caravan)
+    purpose: Stage-1 pre-training (streamflow + ERA5-Land forcing + attributes)
+    verified: false
+  caravan_multimet:
+    name: Caravan multi-meteorological extension (IMERG/IFS-style forcings)
+    adapter: zenodo
+    record: TODO_CONFIRM
+    purpose: Stage-1 forcing variants
+    verified: false
+  camels_ind:
+    name: CAMELS-IND (Indian catchments)
+    adapter: zenodo
+    record: TODO_CONFIRM        # Mangukiya et al., see paper for DOI
+    purpose: Stage-1 India fine-tuning
+    verified: false
+  hydrobasins:
+    name: HydroBASINS level 12 (Asia)
+    adapter: http
+    url: https://data.hydrosheds.org/file/hydrobasins/standard/hybas_as_lev12_v1c.zip
+    purpose: sub-basin polygons for the Beas above Pandoh
+    verified: false
+  hydroatlas:
+    name: HydroATLAS / BasinATLAS
+    adapter: http
+    url: TODO_CONFIRM           # https://www.hydrosheds.org/hydroatlas
+    purpose: static basin attributes
+    verified: false
+  imerg:
+    name: GPM IMERG V07 Early/Final half-hourly
+    adapter: earthaccess
+    short_name: GPM_3IMERGHHE  # Early run; Final is GPM_3IMERGHH
+    purpose: observed rainfall (needs free NASA Earthdata login: EARTHDATA_USERNAME / EARTHDATA_PASSWORD)
+    verified: false
+  smap_l4:
+    name: SMAP L4 Global 3-hourly 9 km soil moisture
+    adapter: earthaccess
+    short_name: SPL4SMGP
+    purpose: soil-moisture feature (3-day lag in operation)
+    verified: false
+  ecmwf_ifs:
+    name: ECMWF IFS open data (forecast rainfall)
+    adapter: ecmwf_opendata
+    params: {type: fc, param: tp, step: [24, 48, 72]}
+    purpose: forecast rainfall; archive depth is short, so training uses ERA5-Land/hindcasts as proxy (see README)
+    verified: false
+  era5_land:
+    name: ERA5-Land hourly (reference rainfall / forcing)
+    adapter: cds
+    dataset: reanalysis-era5-land
+    purpose: bias-correction reference and Stage-1 forcing (needs ~/.cdsapirc)
+    verified: false
+  nasadem:
+    name: NASADEM 30 m
+    adapter: earthaccess
+    short_name: NASADEM_HGT
+    purpose: slope / elevation per sub-basin
+    verified: false
+  imd_grid:
+    name: IMD gridded daily rainfall (0.25 deg)
+    adapter: imdlib
+    purpose: independent reference rainfall
+    verified: false
+  iped:
+    name: IPED / IMD station rainfall
+    adapter: manual
+    url: TODO_CONFIRM
+    purpose: station reference
+    verified: false
+  modis_snow:
+    name: MODIS snow cover (MOD10A1)
+    adapter: earthaccess
+    short_name: MOD10A1
+    purpose: optional snow feature
+    verified: false
+  hiflo_dat:
+    name: HiFlo-DAT flood event database
+    adapter: manual
+    instructions: Register/download manually; export event table with date, lat, lon, source. Save as data/raw/events/hiflo_dat.csv
+    purpose: event labels
+    verified: false
+  ifi_events:
+    name: Indian flash-flood inventory (Himachal) / INDOFLOODS
+    adapter: manual
+    instructions: Compile from SDMA/IMD/INDOFLOODS reports; same CSV schema (date, lat, lon, source).
+    purpose: event labels (second coder for kappa)
+    verified: false

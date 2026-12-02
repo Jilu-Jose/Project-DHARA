@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dhara-ml"
+version = "1.0.0"
+description = "DHARA: data download, training and evaluation for probabilistic day-ahead flash flood warning (Beas basin)"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.26", "pandas>=2.1", "scipy>=1.11", "scikit-learn>=1.4", "pyyaml>=6", "joblib>=1.3",
+                "matplotlib>=3.8", "requests>=2.31", "tqdm>=4.66", "jsonschema>=4.20"]
+
+[project.optional-dependencies]
+stage1 = ["torch>=2.2", "neuralhydrology>=1.9", "netcdf4", "xarray"]
+geo = ["geopandas>=0.14", "shapely>=2.0", "rasterio>=1.3", "rioxarray", "xarray", "netcdf4", "exactextract>=0.2"]
+download = ["earthaccess>=0.9", "cdsapi>=0.7", "ecmwf-opendata>=0.3", "imdlib>=0.1.17", "xarray", "netcdf4"]
+all = ["dhara-ml[stage1,geo,download]"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+dhara-ml = "dhara_ml.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["dhara_ml*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

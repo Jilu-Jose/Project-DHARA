@@ -1,0 +1,28 @@
+# docker compose up --build            -> stack on http://localhost:8080 (set real secrets in .env)
+# docker compose --profile prod up ... -> adds Postgres; set DATABASE_URL and real secrets in .env
+services:
+  backend:
+    build: ./backend
+    env_file: .env
+    environment:
+      MODEL_DIR: /models/current
+      SCHEDULER_ENABLED: "true"
+    volumes:
+      - ./models:/models:ro
+    expose: ["8000"]
+    restart: unless-stopped
+  frontend:
+    build: ./frontend
+    ports: ["8080:80"]
+    depends_on: [backend]
+    restart: unless-stopped
+  db:
+    image: postgres:16-alpine
+    profiles: ["prod"]
+    environment:
+      POSTGRES_USER: dhara
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      POSTGRES_DB: dhara
+    volumes: [pgdata:/var/lib/postgresql/data]
+volumes:
+  pgdata:

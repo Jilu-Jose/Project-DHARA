@@ -1,0 +1,1 @@
+Place trained real model outputs in models/current/ (model_bundle.json, metrics.json, test_predictions.csv, figures/) via `dhara-ml train --features data/processed/features.parquet --out ../models/current`.
