@@ -158,3 +158,28 @@ def test_production_without_live_feed_fails_safe(tmp_path, monkeypatch):
         r = c.post("/api/pipeline/run", headers=ha).json()
         assert r["status"] == "error" and "dhara_ml" in r["message"]     # never silently falls back to synthetic data
         assert c.get("/api/forecasts/latest").json()["items"] == []
+
+
+def test_events_thresholds_users_and_report_export(client):
+    ha = login(client)
+    # UC-08 user management
+    u = client.post("/api/admin/users", json={"email": "field@dhara.local", "full_name": "Field Officer", "role": "official", "password": "field-pass-123"}, headers=ha)
+    assert u.status_code == 201 and u.json()["role"] == "official"
+    assert len(client.get("/api/admin/users", headers=ha).json()) == 2
+    assert client.patch(f"/api/admin/users/{u.json()['id']}", json={"active": True}, headers=ha).status_code == 200
+
+    # UC-07 threshold config
+    th = client.put("/api/admin/thresholds", json={"subbasin_id": 1, "watch": 0.2, "warning": 0.45}, headers=ha)
+    assert th.status_code == 200 and th.json()["warning"] == 0.45
+    assert client.get("/api/admin/thresholds", headers=ha).json()["overrides"][0]["subbasin_id"] == 1
+
+    # UC-06 flood event report & verification
+    hf = login(client, "field@dhara.local", "field-pass-123")
+    ev = client.post("/api/events", json={"subbasin_id": 1, "event_date": "2026-07-10", "severity": "warning", "note": "Observed overflow"}, headers=hf)
+    assert ev.status_code == 201 and ev.json()["verified"] is False
+    ev_v = client.patch(f"/api/events/{ev.json()['id']}/verify", json={"verified": True}, headers=hf)
+    assert ev_v.status_code == 200 and ev_v.json()["verified"] is True
+
+    # UC-13 CSV report export
+    rep = client.get("/api/reports/export?days=7", headers=hf)
+    assert rep.status_code == 200 and "record_type,timestamp_utc" in rep.text

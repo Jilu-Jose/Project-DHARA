@@ -202,3 +202,59 @@ def test_sparse_events_feasibility_and_thresholds(tmp_path):
     b = json.loads((tmp_path / "model_bundle.json").read_text())
     assert len(b["heads"]["1"]["features"]) == 1
     assert validate_bundle(b) == []
+
+
+def test_multiseed_a5_and_paper_subsets(tmp_path):
+    from dhara_ml.train.train_all import run
+    rng = np.random.default_rng(11)
+    dates = pd.date_range("2018-01-01", "2023-12-31", freq="D")
+    rows = []
+    for sb in range(1, 3):
+        n = len(dates)
+        rain = rng.gamma(1.0, 10.0, n)
+        y1 = (rng.random(n) < 1 / (1 + np.exp(-(0.05 * rain - 2.6)))).astype(float)
+        y2 = (rng.random(n) < 1 / (1 + np.exp(-(0.05 * rain - 2.6)))).astype(float)
+        july23 = (dates.year == 2023) & (dates.month == 7)
+        if sb == 1 and july23.any():
+            y1[np.where(july23)[0][0]] = 1.0
+        rows.append(pd.DataFrame({
+            "date": dates, "subbasin_id": sb, "rain_24h_mm": rain,
+            "rain_72h_mm": pd.Series(rain).rolling(3, min_periods=1).sum().to_numpy(),
+            "api_mm": rain * 1.2, "rain_pct": np.clip(rain / 60.0, 0, 1),
+            "raw_rain_24h_mm": rain * 1.3, "raw_rain_pct": np.clip(rain / 60.0, 0, 1),
+            "slope_deg": 20.0 + sb * 5.0, "elev_mean_m": 1800.0 if sb == 1 else 3600.0,
+            "soil_moisture_pct": np.clip(25.0 + rain, 0, 100), "_runoff_h1": 0.4 * rain,
+            "runoff_pct_h1": np.clip(rain / 60.0, 0, 1), "forecast_rain_mm_h1": rain, "y_h1": y1,
+            "runoff_pct_h2": np.clip(rain / 60.0, 0, 1), "forecast_rain_mm_h2": rain, "y_h2": y2,
+        }))
+    r = run(pd.concat(rows, ignore_index=True), tmp_path, n_boot=5, eval_boot=10,
+            seeds=(0, 1, 2), years=((2018, 2020), (2021, 2021), (2022, 2023)),
+            bias_metrics={"raw_rb": 0.3, "corrected_rb": 0.02})
+    m = r["metrics"]
+    assert any(a["run"] == "A5" for a in m["ablation"])
+    sub_names = {s["name"] for s in m["subsets"]}
+    assert {"July 2023", "Excluding 2023", "Elevation < 2000 m"} & sub_names
+    assert m["bias_correction"]["corrected_rb"] == 0.02
+
+
+def test_live_fetch_fails_when_no_feeds_and_succeeds_with_mocked_sources(monkeypatch):
+    from datetime import datetime, timezone
+    from dhara_ml.live import fetch as lf
+    geo = {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[77.1, 32.2], [77.2, 32.2], [77.2, 32.3], [77.1, 32.3], [77.1, 32.2]]]},
+         "properties": {"id": 1, "mean_slope_deg": 31.0, "centroid": [77.15, 32.25]}}
+    ]}
+    monkeypatch.delenv("EARTHDATA_USERNAME", raising=False)
+    monkeypatch.delenv("EARTHDATA_PASSWORD", raising=False)
+    monkeypatch.setattr(lf, "_forecast_ifs", lambda *a, **k: ({}, {"status": "error", "detail": "offline"}))
+    with pytest.raises(RuntimeError, match="dhara_ml.live"):
+        lf.fetch_live_features(geo, datetime(2025, 7, 10, 0, 0, tzinfo=timezone.utc))
+
+    idx = pd.date_range("2025-07-01", "2025-07-10", freq="6h", tz=timezone.utc)
+    monkeypatch.setattr(lf, "_observed_imerg", lambda *a, **k: ({1: pd.Series(5.0, index=idx)}, {"status": "ok", "detail": "ok"}))
+    monkeypatch.setattr(lf, "_forecast_ifs", lambda *a, **k: ({1: (40.0, 20.0)}, {"status": "ok", "detail": "ok"}))
+    monkeypatch.setattr(lf, "_soil_smap", lambda *a, **k: ({1: 62.0}, {"status": "ok", "detail": "ok"}))
+    res = lf.fetch_live_features(geo, datetime(2025, 7, 10, 0, 0, tzinfo=timezone.utc))
+    f1 = res["features"][1]
+    assert f1["rain_24h_mm"] > 0 and f1["forecast_rain_mm_h1"] == 40.0 and f1["soil_moisture_pct"] == 62.0
+    assert f1["completeness"] == 1.0 and len(f1["rain_series"]) == 20

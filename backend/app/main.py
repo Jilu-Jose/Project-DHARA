@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from . import db as dbm
 from .config import get_settings
 from .pipeline import run_pipeline
-from .routers import admin, alerts, auth, forecasts, system
+from .routers import admin, alerts, auth, events, forecasts, system
 from .seed import check_production_safety, seed
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -49,7 +49,7 @@ def create_app() -> FastAPI:
     app = FastAPI(title="DHARA API", version=s.app_version, lifespan=lifespan,
                   docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None)
     app.add_middleware(CORSMiddleware, allow_origins=s.cors_list, allow_credentials=False, allow_methods=["*"], allow_headers=["*"])
-    for r in (system.router, forecasts.router, auth.router, alerts.router, admin.router):
+    for r in (system.router, forecasts.router, auth.router, alerts.router, admin.router, events.router):
         app.include_router(r, prefix="/api")
     return app
 

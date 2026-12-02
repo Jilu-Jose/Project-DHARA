@@ -16,6 +16,7 @@ def main(argv=None) -> int:
     t.add_argument("--features", required=True); t.add_argument("--out", default="models/current"); t.add_argument("--boot", type=int, default=100)
     t.add_argument("--mode", choices=["full", "rainfall_only"], default="full", help="full (with Stage-1 runoff_pct) or rainfall_only")
     t.add_argument("--splits", default="2001-2014,2015-2018,2019-2025", help="train,val,test year ranges")
+    t.add_argument("--seeds", default="0", help="comma-separated random seeds (e.g. 0,1,2,3,4)")
     s1 = sub.add_parser("stage1", help="write NeuralHydrology config (and optionally run training)")
     s1.add_argument("--data-dir", default="data/processed/stage1"); s1.add_argument("--out", default="runs/stage1_config.yml"); s1.add_argument("--run", action="store_true")
     v = sub.add_parser("validate-bundle"); v.add_argument("path")
@@ -32,7 +33,8 @@ def main(argv=None) -> int:
         df = pd.read_parquet(p) if p.suffix == ".parquet" else pd.read_csv(p, parse_dates=["date"])
         df["date"] = pd.to_datetime(df["date"])
         years = tuple(tuple(int(y) for y in part.split("-")) for part in a.splits.split(","))
-        r = run(df, Path(a.out), n_boot=a.boot, mode=a.mode, years=years)
+        seeds = tuple(int(s.strip()) for s in a.seeds.split(",") if s.strip())
+        r = run(df, Path(a.out), n_boot=a.boot, mode=a.mode, years=years, seeds=seeds)
         from .evaluate.plots import make_plots
         make_plots(r["metrics"], Path(a.out) / "figures")
         print("exported to", a.out); return 0

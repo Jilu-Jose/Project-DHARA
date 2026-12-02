@@ -10,7 +10,7 @@ from .alerting import build_messages, ist_day_bounds
 from .bundle import Bundle
 from .config import Settings
 from .levels import level_for
-from .models import Alert, FeatureSnapshot, Forecast, PipelineRun, SubBasin
+from .models import Alert, FeatureSnapshot, Forecast, PipelineRun, SubBasin, ThresholdConfig
 from .providers import IST, NoLiveFeed, get_provider
 from .rule import rule_score
 
@@ -29,6 +29,17 @@ def get_bundle(s: Settings) -> Bundle | None:
 def thresholds(s: Settings, b: Bundle | None) -> tuple[float, float]:
     t = b.thresholds if b else {"watch": s.watch_threshold, "warning": s.warning_threshold}
     return float(t["watch"]), float(t["warning"])
+
+
+def thresholds_for(db: Session, s: Settings, b: Bundle | None, sid: int | None = None) -> tuple[float, float]:
+    if sid is not None:
+        row = db.execute(select(ThresholdConfig).where(ThresholdConfig.subbasin_id == sid)).scalar_one_or_none()
+        if row:
+            return float(row.watch), float(row.warning)
+    g = db.execute(select(ThresholdConfig).where(ThresholdConfig.subbasin_id.is_(None))).scalar_one_or_none()
+    if g:
+        return float(g.watch), float(g.warning)
+    return thresholds(s, b)
 
 
 def _snapshot_data(f: dict) -> dict:
@@ -77,7 +88,8 @@ def compute(db: Session, s: Settings, issued_at: datetime, create_alerts: bool =
                     mode = bundle.mode
             if p is None:
                 p = rule_score(float(ff.get("rain_24h_mm") or 0), float(ff.get("forecast_rain_mm") or 0))
-            lvl = level_for(p, watch, warning)
+            sb_watch, sb_warn = thresholds_for(db, s, bundle, sb["id"])
+            lvl = level_for(p, sb_watch, sb_warn)
             vdate = (ist_day + timedelta(days=h)).isoformat()
             rp = ff.get("runoff_pct") if mode == "full" else None
             drivers = {"rain_24h_mm": _r(ff.get("rain_24h_mm")), "rain_72h_mm": _r(ff.get("rain_72h_mm")),

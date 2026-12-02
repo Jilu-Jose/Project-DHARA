@@ -48,9 +48,21 @@ def build_metrics(df: pd.DataFrame, thr: float = 0.5, stage1: dict | None = None
                 for k in ("A1", "A2", "A3", "A4", "A5", "A6") if k in allm]
     d = pd.to_datetime(df["date"])
     subsets = []
-    for name, sel in (("All test years", np.ones(len(df), bool)),
-                      ("Monsoon (Jun-Sep)", d.dt.month.between(6, 9).to_numpy()),
-                      ("Extreme-rain days (top 5% of rain_pct)", (df["rain_pct"] >= 0.95).to_numpy() if "rain_pct" in df else np.zeros(len(df), bool))):
+    checks = [
+        ("All test years", np.ones(len(df), bool)),
+        ("Monsoon (Jun-Sep)", d.dt.month.between(6, 9).to_numpy()),
+        ("Extreme-rain days (top 5% of rain_pct)", (df["rain_pct"] >= 0.95).to_numpy() if "rain_pct" in df else np.zeros(len(df), bool)),
+        ("Excluding 2023", (d.dt.year != 2023).to_numpy() if (d.dt.year == 2023).any() else np.zeros(len(df), bool)),
+        ("July 2023", ((d.dt.year == 2023) & (d.dt.month == 7)).to_numpy()),
+    ]
+    if "elev_mean_m" in df:
+        el = df["elev_mean_m"].to_numpy(float)
+        checks.extend([
+            ("Elevation < 2000 m", el < 2000.0),
+            ("Elevation 2000-3500 m", (el >= 2000.0) & (el <= 3500.0)),
+            ("Elevation > 3500 m", el > 3500.0),
+        ])
+    for name, sel in checks:
         if sel.sum() and df["y"][sel].sum():
             s = M.scores(df["A0"].to_numpy()[sel], df["y"].to_numpy()[sel], thr)
             subsets.append({"name": name, "n": int(sel.sum()), **{k: _nn(v) for k, v in s.items()}})

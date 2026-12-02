@@ -114,3 +114,28 @@ class AuditLog(Base):
     detail: Mapped[dict] = mapped_column(JSON, default=dict)
     prev_hash: Mapped[str] = mapped_column(String(64))
     hash: Mapped[str] = mapped_column(String(64))
+
+
+class FloodEvent(Base):
+    """Observed flood event reports (FR-19 / UC-06)."""
+    __tablename__ = "flood_events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    subbasin_id: Mapped[int] = mapped_column(ForeignKey("subbasins.id"), index=True)
+    reported_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    event_date: Mapped[str] = mapped_column(String(10))
+    severity: Mapped[str] = mapped_column(String(20), default="warning")
+    source: Mapped[str] = mapped_column(String(100), default="field_report")
+    note: Mapped[str | None] = mapped_column(Text)
+    verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ThresholdConfig(Base):
+    """Configurable alert thresholds per sub-basin or global default (FR-22 / UC-07)."""
+    __tablename__ = "threshold_configs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    subbasin_id: Mapped[int | None] = mapped_column(ForeignKey("subbasins.id"), unique=True)
+    watch: Mapped[float] = mapped_column(Float)
+    warning: Mapped[float] = mapped_column(Float)
+    updated_by: Mapped[str] = mapped_column(String(255))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

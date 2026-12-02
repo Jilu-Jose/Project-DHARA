@@ -42,10 +42,12 @@ def _fit(tr, va, feats, **kw):
 
 
 def run(df: pd.DataFrame, out_dir: Path, horizons=(1, 2), n_boot: int = 100, seed: int = 0, runoff_reference: dict | None = None,
-        bias_correction: dict | None = None, stage1_metrics: dict | None = None, model_version: str | None = None, eval_boot: int = 300,
-        mode: str = "full", years=((2001, 2014), (2015, 2018), (2019, 2025))) -> dict:
+        bias_correction: dict | None = None, bias_metrics: dict | None = None, stage1_metrics: dict | None = None,
+        model_version: str | None = None, eval_boot: int = 300, mode: str = "full",
+        years=((2001, 2014), (2015, 2018), (2019, 2025)), seeds: tuple[int, ...] | None = None) -> dict:
     if mode not in ("full", "rainfall_only"):
         raise ValueError(f"mode must be 'full' or 'rainfall_only', got {mode!r}")
+    seed_list = tuple(seeds) if seeds else (seed,)
     base_feats = FULL if mode == "full" else RAINFALL_ONLY
     heads, test_pred, thr = {}, None, None
     for h in horizons:
@@ -56,12 +58,13 @@ def run(df: pd.DataFrame, out_dir: Path, horizons=(1, 2), n_boot: int = 100, see
             if len(p) == 0:
                 raise ValueError(f"empty {name} split for h={h} with years={years}")
             log.info("h=%d %s: %d rows, %d events", h, name, len(p), int(p["y"].sum()))
-        head = _fit(tr, va, feats_h, n_boot=n_boot, seed=seed)
+        head = _fit(tr, va, feats_h, n_boot=n_boot, seed=seed_list[0])
         heads[h] = head
         pva = predict(head, va[head.features].to_numpy())
         if h == 1:
             thr = thresholds_from_validation(pva, va["y"].to_numpy())
-            preds = te[["date", "subbasin_id", "y", "rain_pct"]].copy()
+            keep_cols = ["date", "subbasin_id", "y", "rain_pct"] + (["elev_mean_m"] if "elev_mean_m" in te else [])
+            preds = te[keep_cols].copy()
             preds["A0"] = predict(head, te[head.features].to_numpy())
             preds["B0"] = B.b0_climatology(tr, te, "y")
             preds["B1"] = B.b1_rule(te["rain_24h_mm"].to_numpy(), te["forecast_rain_mm"].to_numpy())
@@ -69,7 +72,8 @@ def run(df: pd.DataFrame, out_dir: Path, horizons=(1, 2), n_boot: int = 100, see
             preds["B2"] = predict(b2, te[b2.features].to_numpy())
             extra = [c for c in ("rain_24h_mm", "rain_72h_mm", "soil_moisture_pct") if c in d.columns]
             allf = list(dict.fromkeys(feats_h + extra))
-            preds["B3"] = B.B3().fit(tr[allf].to_numpy(), tr["y"], va[allf].to_numpy(), va["y"], seed).predict(te[allf].to_numpy())
+            b3_preds = [B.B3().fit(tr[allf].to_numpy(), tr["y"], va[allf].to_numpy(), va["y"], s).predict(te[allf].to_numpy()) for s in seed_list]
+            preds["B3"] = np.mean(b3_preds, axis=0)
             for run_id, (drop, flags) in ABLATIONS.items():
                 if mode == "rainfall_only" and run_id == "A3":
                     continue  # no runoff_pct in rainfall_only mode
@@ -80,13 +84,20 @@ def run(df: pd.DataFrame, out_dir: Path, horizons=(1, 2), n_boot: int = 100, see
                 if flags.get("no_isotonic"):
                     hd.iso_x, hd.iso_y = [0.0, 1.0], [0.0, 1.0]
                 preds[run_id] = predict(hd, te[hd.features].to_numpy())
+            if "raw_rain_24h_mm" in d.columns and "raw_rain_pct" in d.columns:
+                raw_tr = tr.assign(rain_24h_mm=tr["raw_rain_24h_mm"], rain_pct=tr["raw_rain_pct"])
+                raw_va = va.assign(rain_24h_mm=va["raw_rain_24h_mm"], rain_pct=va["raw_rain_pct"])
+                raw_te = te.assign(rain_24h_mm=te["raw_rain_24h_mm"], rain_pct=te["raw_rain_pct"])
+                hd_a5 = _fit(raw_tr, raw_va, feats_h, n_boot=0)
+                preds["A5"] = predict(hd_a5, raw_te[hd_a5.features].to_numpy())
             test_pred = preds
     if mode == "full" and runoff_reference is None and "_runoff_h1" in df:   # table carrying Stage-1 simulated runoff
         from .stage2 import RunoffReference
         ref = df[df["date"].dt.year <= years[0][1]]
         runoff_reference = RunoffReference().fit({int(s): g["_runoff_h1"].dropna().to_numpy() for s, g in ref.groupby("subbasin_id")}).to_bundle()
     watch_warn = thr or {"watch": 0.25, "warning": 0.5}
-    metrics = build_metrics(test_pred, thr=watch_warn["warning"], stage1=stage1_metrics, model_version=model_version or "v1", n_boot=eval_boot)
+    metrics = build_metrics(test_pred, thr=watch_warn["warning"], stage1=stage1_metrics, bias=bias_metrics,
+                            model_version=model_version or "v1", n_boot=eval_boot)
     bundle = build_bundle(heads, watch_warn, runoff_reference if mode == "full" else None, bias_correction, mode, model_version)
     write_bundle(bundle, out_dir, metrics)
     test_pred.to_csv(out_dir / "test_predictions.csv", index=False)

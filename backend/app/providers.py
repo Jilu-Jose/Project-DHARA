@@ -22,7 +22,7 @@ class LiveProvider:
             {"type": "Feature", "geometry": sb["geometry"], "properties": {**sb["props"], "id": sb["id"]}} for sb in subbasins]}
         try:
             res = fetch_live_features(geo, issued_at)
-        except NotImplementedError as e:
+        except (NotImplementedError, RuntimeError) as e:
             raise NoLiveFeed(str(e)) from e
         if "features" not in res:  # tolerate the plain {id: feats} form
             res = {"features": res, "sources": {}}
