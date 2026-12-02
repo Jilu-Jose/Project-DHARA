@@ -4,7 +4,7 @@ sources:
   caravan:
     name: Caravan (global hydrology dataset, incl. CAMELS-style basins)
     adapter: zenodo
-    record: TODO_CONFIRM        # Caravan Zenodo record id (see https://github.com/kratzert/Caravan)
+    record: "6578598"           # Caravan.zip (~4.28 GB, Kratzert et al. 2023)
     purpose: Stage-1 pre-training (streamflow + ERA5-Land forcing + attributes)
     verified: false
   caravan_multimet:
@@ -16,7 +16,7 @@ sources:
   camels_ind:
     name: CAMELS-IND (Indian catchments)
     adapter: zenodo
-    record: TODO_CONFIRM        # Mangukiya et al., see paper for DOI
+    record: "14999580"          # Mangukiya et al. (178 MB Sufficient / 351 MB All)
     purpose: Stage-1 India fine-tuning
     verified: false
   hydrobasins:
