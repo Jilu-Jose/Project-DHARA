@@ -259,3 +259,26 @@ def test_live_fetch_fails_when_no_feeds_and_succeeds_with_mocked_sources(monkeyp
     f1 = res["features"][1]
     assert f1["rain_24h_mm"] > 0 and f1["forecast_rain_mm_h1"] == 40.0 and f1["soil_moisture_pct"] == 62.0
     assert f1["completeness"] == 1.0 and len(f1["rain_series"]) == 20
+
+
+def test_imerg_granule_date_and_dbf_parser(tmp_path):
+    import struct
+    from dhara_ml.preprocess.imerg import _granule_date
+    dt = _granule_date({"meta": {"native-id": "3B-DAY-E.MS.MRG.3IMERG.20230709-S000000-E235959.V07B.nc4"}}, "")
+    assert dt == pd.Timestamp("2023-07-09")
+    dt2 = _granule_date({}, "https://host/3B-DAY-E.MS.MRG.3IMERG.20180923-S000000-E235959.V07B.nc4")
+    assert dt2 == pd.Timestamp("2018-09-23")
+
+    # Minimal dBASE III file with 2 records (one target match, one skipped) to verify Cell 4 parser
+    hdr = struct.pack("<4sIHH20s", b"\x03\x18\x01\x01", 2, 32 + 64 + 1, 1 + 12 + 8, b"\x00" * 20)
+    f1 = b"HYBAS_ID\x00\x00\x00N" + b"\x00" * 4 + bytes([12, 0]) + b"\x00" * 14
+    f2 = b"ELEV\x00\x00\x00\x00\x00\x00\x00F" + b"\x00" * 4 + bytes([8, 2]) + b"\x00" * 14
+    r1 = b" " + f"{4120001234:>12}".encode() + f"{2450.50:>8}".encode()
+    r2 = b" " + f"{9999999999:>12}".encode() + f"{100.00:>8}".encode()
+    dbf = tmp_path / "t.dbf"
+    dbf.write_bytes(hdr + f1 + f2 + b"\r" + r1 + r2)
+    nb = json.loads((pd.io.common.get_handle if False else __import__("pathlib").Path(__file__).resolve().parents[1] / "notebooks" / "train_stage1_colab_fixed.ipynb").read_text(encoding="utf-8"))
+    ns = {"np": np, "pd": pd}
+    exec("import struct\n" + "".join(next(c for c in nb["cells"] if c.get("id") == "1ea7eac2")["source"]).split("\nif not STEPS.done")[0].split("def _stream_dbf_by_id")[1].replace("(dbf_path", "def _stream_dbf_by_id(dbf_path", 1), ns)
+    out = ns["_stream_dbf_by_id"](dbf, "HYBAS_ID", {4120001234})
+    assert list(out["HYBAS_ID"]) == [4120001234] and float(out["ELEV"].iloc[0]) == pytest.approx(2450.5)

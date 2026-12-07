@@ -42,36 +42,44 @@ def download_zip(tmp: Path, guard) -> Path:
 
 def extract_beas(zip_path: Path, bbox, out: Path) -> None:
     """Read daily NetCDF files inside the zip for the Beas box, build sub-basin parquet."""
+    import shutil
     import xarray as xr
     frames = []
+    tmp_nc = zip_path.parent / "_iped_member.nc"
     with zipfile.ZipFile(zip_path) as zf:
         members = [n for n in zf.namelist() if n.endswith(".nc") or n.endswith(".nc4")]
         for name in members:
             try:
-                with zf.open(name) as fh:
-                    ds = xr.open_dataset(fh, engine="scipy")
-                lat_key = next((k for k in ("lat", "latitude", "y") if k in ds.coords), None)
-                lon_key = next((k for k in ("lon", "longitude", "x") if k in ds.coords), None)
-                if lat_key is None or lon_key is None:
-                    continue
-                sub = ds.sel({
-                    lat_key: slice(bbox[1] - 0.15, bbox[3] + 0.15),
-                    lon_key: slice(bbox[0] - 0.15, bbox[2] + 0.15),
-                })
-                mean_var = next((v for v in sub.data_vars if "mean" in v.lower()), next(iter(sub.data_vars), None))
-                std_var = next((v for v in sub.data_vars if "std" in v.lower()), None)
-                if mean_var is None:
-                    continue
-                df_m = sub[mean_var].to_dataframe().reset_index()
-                df_m = df_m.rename(columns={mean_var: "iped_mean_mm"})
-                if std_var:
-                    df_s = sub[std_var].to_dataframe().reset_index().rename(columns={std_var: "iped_std_mm"})
-                    df_m = df_m.merge(df_s.drop(columns=[lat_key, lon_key], errors="ignore"), left_index=True, right_index=True)
-                frames.append(df_m)
+                with zf.open(name) as src, tmp_nc.open("wb") as dst:
+                    shutil.copyfileobj(src, dst)
+                with xr.open_dataset(tmp_nc) as ds:
+                    lat_key = next((k for k in ("lat", "latitude", "y") if k in ds.coords), None)
+                    lon_key = next((k for k in ("lon", "longitude", "x") if k in ds.coords), None)
+                    if lat_key is None or lon_key is None:
+                        continue
+                    sub = ds.sel({
+                        lat_key: slice(bbox[1] - 0.15, bbox[3] + 0.15),
+                        lon_key: slice(bbox[0] - 0.15, bbox[2] + 0.15),
+                    })
+                    if sub.sizes.get(lat_key, 0) == 0:
+                        sub = ds.sel({
+                            lat_key: slice(bbox[3] + 0.15, bbox[1] - 0.15),
+                            lon_key: slice(bbox[0] - 0.15, bbox[2] + 0.15),
+                        })
+                    mean_var = next((v for v in sub.data_vars if "mean" in v.lower()), next(iter(sub.data_vars), None))
+                    std_var = next((v for v in sub.data_vars if "std" in v.lower()), None)
+                    if mean_var is None:
+                        continue
+                    df_m = sub[mean_var].to_dataframe().reset_index().rename(columns={mean_var: "iped_mean_mm"})
+                    if std_var:
+                        df_m["iped_std_mm"] = sub[std_var].to_numpy().ravel()
+                    frames.append(df_m)
             except Exception:
                 continue
+            finally:
+                tmp_nc.unlink(missing_ok=True)
     if not frames:
-        return
+        raise RuntimeError(f"IPED extraction produced 0 valid NetCDF rows from {zip_path}")
     out_df = pd.concat(frames, ignore_index=True)
     time_col = next((c for c in out_df.columns if "time" in c.lower() or c == "date"), None)
     if time_col:

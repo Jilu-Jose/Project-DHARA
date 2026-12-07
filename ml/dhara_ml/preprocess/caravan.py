@@ -62,9 +62,11 @@ def fetch_timeseries(rz, gauge_ids: list[str], out_dir: Path) -> dict[str, pd.Da
     names = rz.namelist()
     result: dict[str, pd.DataFrame] = {}
     for gid in gauge_ids:
-        match = [n for n in names if "/csv/" in n and n.endswith(".csv") and Path(n).stem.startswith(gid)]
+        match = [n for n in names if "/csv/" in n and n.endswith(".csv") and Path(n).stem == gid]
         if not match:
-            match = [n for n in names if n.endswith(f"{gid}.csv")]
+            match = [n for n in names if n.endswith(f"/{gid}.csv")]
+        if not match:
+            match = [n for n in names if "/csv/" in n and n.endswith(".csv") and Path(n).stem.startswith(gid)]
         if not match:
             continue
         try:

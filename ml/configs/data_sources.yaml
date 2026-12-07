@@ -28,9 +28,9 @@ sources:
   hydroatlas:
     name: HydroATLAS / BasinATLAS
     adapter: http
-    url: TODO_CONFIRM           # https://www.hydrosheds.org/hydroatlas
+    url: https://ndownloader.figshare.com/files/20087237   # Figshare 9890531 BasinATLAS_Data_v10_shp.zip
     purpose: static basin attributes
-    verified: false
+    verified: true
   imerg:
     name: GPM IMERG V07 Early/Final half-hourly
     adapter: earthaccess
@@ -67,11 +67,11 @@ sources:
     purpose: independent reference rainfall
     verified: false
   iped:
-    name: IPED / IMD station rainfall
-    adapter: manual
-    url: TODO_CONFIRM
-    purpose: station reference
-    verified: false
+    name: IPED (Indian Precipitation Ensemble Dataset)
+    adapter: zenodo
+    record: "14935780"
+    purpose: 0.1 deg bias-correction reference rainfall (1991-2023)
+    verified: true
   modis_snow:
     name: MODIS snow cover (MOD10A1)
     adapter: earthaccess
