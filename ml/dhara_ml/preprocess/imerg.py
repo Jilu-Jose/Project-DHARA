@@ -10,8 +10,9 @@ import numpy as np
 import pandas as pd
 
 
-def to_dap(https_link: str) -> str:
-    return https_link.replace("/data/GPM_L3", "/opendap/GPM_L3")
+def to_dap(https_link: str, proto: str = "dap4") -> str:
+    dap_http = https_link.replace("/data/GPM_L3", "/opendap/GPM_L3")
+    return f"{proto}://{dap_http.split('://', 1)[-1]}" if proto else dap_http
 
 
 def pixel_weights(gdf_subbasins, lats: np.ndarray, lons: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -51,18 +52,23 @@ def _granule_date(g, link: str) -> pd.Timestamp:
 
 
 def _open_granule_box(link: str, bbox, session, tmp: Path, var_hint=("precipitation", "precipitationCal")):
-    """Try server-side OPeNDAP subset first; fall back to streaming the single ~5 MB .nc4 to tmp."""
+    """Try server-side OPeNDAP subset (DAP4 -> DAP2) first; fall back to streaming the single ~5 MB .nc4 to tmp."""
     import xarray as xr
     last_err = None
-    for opener in ("dap", "https"):
+    for opener in ("dap4", "dap2", "https"):
         tmp_nc = None
         try:
-            if opener == "dap":
-                ds = xr.open_dataset(to_dap(link), engine="pydap", session=session)
+            if opener in ("dap4", "dap2"):
+                ds = xr.open_dataset(to_dap(link, opener), engine="pydap", session=session)
             else:
                 tmp_nc = tmp / Path(link).name
                 if not tmp_nc.exists():
                     with session.get(link, stream=True, timeout=60) as r:
+                        if r.status_code == 403:
+                            raise PermissionError(
+                                "403 Forbidden from NASA GES DISC. Approve 'NASA GESDISC DATA ARCHIVE' at "
+                                "https://urs.earthdata.nasa.gov/approved_apps and re-run."
+                            )
                         r.raise_for_status()
                         with tmp_nc.open("wb") as f:
                             for ch in r.iter_content(1 << 20):
@@ -80,6 +86,8 @@ def _open_granule_box(link: str, bbox, session, tmp: Path, var_hint=("precipitat
             lats, lons = box[la].values, box[lo].values
             ds.close()
             return vals, lats, lons
+        except PermissionError:
+            raise
         except Exception as e:
             last_err = e
         finally:
