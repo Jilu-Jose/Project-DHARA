@@ -41,50 +41,94 @@ def download_zip(tmp: Path, guard) -> Path:
 
 
 def extract_beas(zip_path: Path, bbox, out: Path) -> None:
-    """Read daily NetCDF files inside the zip for the Beas box, build sub-basin parquet."""
-    import shutil
+    """Read daily/annual NetCDF files inside the zip for the Beas box, build Beas parquet.
+
+    Handles 1D (lat, lon) and 2D (y, x) coordinate variables, separate Mean/SD files, and .nc/.nc4/.nc.gz.
+    """
+    import gzip, shutil
     import xarray as xr
-    frames = []
+    mean_frames, std_frames = [], []
+    first_err = None
+    sample_schema = None
     tmp_nc = zip_path.parent / "_iped_member.nc"
     with zipfile.ZipFile(zip_path) as zf:
-        members = [n for n in zf.namelist() if n.endswith(".nc") or n.endswith(".nc4")]
+        all_names = zf.namelist()
+        members = [n for n in all_names if n.endswith((".nc", ".nc4", ".nc.gz"))]
         for name in members:
             try:
                 with zf.open(name) as src, tmp_nc.open("wb") as dst:
-                    shutil.copyfileobj(src, dst)
+                    if name.endswith(".gz"):
+                        with gzip.GzipFile(fileobj=src) as gz:
+                            shutil.copyfileobj(gz, dst)
+                    else:
+                        shutil.copyfileobj(src, dst)
                 with xr.open_dataset(tmp_nc) as ds:
-                    lat_key = next((k for k in ("lat", "latitude", "y") if k in ds.coords), None)
-                    lon_key = next((k for k in ("lon", "longitude", "x") if k in ds.coords), None)
-                    if lat_key is None or lon_key is None:
+                    if sample_schema is None:
+                        sample_schema = (name, dict(ds.sizes), list(ds.coords), list(ds.data_vars))
+                    all_v = {**ds.coords, **ds.data_vars}
+                    lat_name = next((k for k in all_v if k.lower() in ("lat", "latitude", "nav_lat")), None)
+                    lon_name = next((k for k in all_v if k.lower() in ("lon", "longitude", "nav_lon")), None)
+                    if lat_name is None or lon_name is None:
                         continue
-                    sub = ds.sel({
-                        lat_key: slice(bbox[1] - 0.15, bbox[3] + 0.15),
-                        lon_key: slice(bbox[0] - 0.15, bbox[2] + 0.15),
-                    })
-                    if sub.sizes.get(lat_key, 0) == 0:
-                        sub = ds.sel({
-                            lat_key: slice(bbox[3] + 0.15, bbox[1] - 0.15),
-                            lon_key: slice(bbox[0] - 0.15, bbox[2] + 0.15),
-                        })
-                    mean_var = next((v for v in sub.data_vars if "mean" in v.lower()), next(iter(sub.data_vars), None))
-                    std_var = next((v for v in sub.data_vars if "std" in v.lower()), None)
-                    if mean_var is None:
+                    lat_v, lon_v = all_v[lat_name], all_v[lon_name]
+                    # Choose numeric gridded rainfall variable (skip bounds / crs / scalar meta)
+                    cand_vars = [
+                        v for v in ds.data_vars
+                        if ds[v].ndim >= 2 and not any(x in v.lower() for x in ("bnds", "bounds", "crs", "mapping"))
+                        and v.lower() not in ("lat", "lon", "latitude", "longitude")
+                    ]
+                    if not cand_vars:
                         continue
-                    df_m = sub[mean_var].to_dataframe().reset_index().rename(columns={mean_var: "iped_mean_mm"})
-                    if std_var:
-                        df_m["iped_std_mm"] = sub[std_var].to_numpy().ravel()
-                    frames.append(df_m)
-            except Exception:
+                    box_mask = (
+                        (lat_v >= bbox[1] - 0.15) & (lat_v <= bbox[3] + 0.15)
+                        & (lon_v >= bbox[0] - 0.15) & (lon_v <= bbox[2] + 0.15)
+                    )
+                    need_vars = list(dict.fromkeys(cand_vars + [v for v in (lat_name, lon_name) if v in ds.data_vars]))
+                    sub = ds[need_vars].where(box_mask, drop=True)
+                    mean_var = next((v for v in cand_vars if any(t in v.lower() for t in ("mean", "pcp", "precip", "rain"))), None)
+                    std_var = next((v for v in cand_vars if "std" in v.lower() or "sd" in v.lower()), None)
+                    is_std_file = ("std" in name.lower() or "deviation" in name.lower()) and mean_var is None
+                    if is_std_file:
+                        std_var = std_var or cand_vars[0]
+                    elif mean_var is None:
+                        mean_var = cand_vars[0]
+
+                    df = sub.to_dataframe().reset_index()
+                    tcol = next((c for c in df.columns if "time" in c.lower() or c == "date"), None)
+                    if tcol:
+                        df["date"] = pd.to_datetime(df[tcol]).dt.normalize()
+                    if lat_name not in df.columns:
+                        continue
+                    df = df.dropna(subset=[mean_var] if mean_var else [std_var])
+                    if df.empty:
+                        continue
+                    if mean_var:
+                        keep = df[["date", lat_name, lon_name, mean_var]].rename(
+                            columns={lat_name: "lat", lon_name: "lon", mean_var: "iped_mean_mm"}
+                        )
+                        if std_var and std_var in df.columns and std_var != mean_var:
+                            keep["iped_std_mm"] = df[std_var].to_numpy()
+                        mean_frames.append(keep)
+                    elif std_var:
+                        keep = df[["date", lat_name, lon_name, std_var]].rename(
+                            columns={lat_name: "lat", lon_name: "lon", std_var: "iped_std_mm"}
+                        )
+                        std_frames.append(keep)
+            except Exception as e:
+                if first_err is None:
+                    first_err = f"{name}: {e!r}"
                 continue
             finally:
                 tmp_nc.unlink(missing_ok=True)
-    if not frames:
-        raise RuntimeError(f"IPED extraction produced 0 valid NetCDF rows from {zip_path}")
-    out_df = pd.concat(frames, ignore_index=True)
-    time_col = next((c for c in out_df.columns if "time" in c.lower() or c == "date"), None)
-    if time_col:
-        out_df[time_col] = pd.to_datetime(out_df[time_col])
-        out_df = out_df.rename(columns={time_col: "date"})
+    if not mean_frames:
+        raise RuntimeError(
+            f"IPED extraction produced 0 valid rows from {zip_path} "
+            f"(members[:5]={all_names[:5]}, sample={sample_schema}, first_err={first_err})"
+        )
+    out_df = pd.concat(mean_frames, ignore_index=True)
+    if std_frames and "iped_std_mm" not in out_df.columns:
+        std_df = pd.concat(std_frames, ignore_index=True)
+        out_df = out_df.merge(std_df, on=["date", "lat", "lon"], how="left")
     out.parent.mkdir(parents=True, exist_ok=True)
     out_df.to_parquet(out, index=False)
 
