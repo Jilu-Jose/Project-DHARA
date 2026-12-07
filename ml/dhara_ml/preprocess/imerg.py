@@ -50,42 +50,100 @@ def _granule_date(g, link: str) -> pd.Timestamp:
     return pd.to_datetime(m.group(1), format="%Y%m%d")
 
 
-def beas_year(year: int, bbox, gdf, session, tmp: Path, var_hint=("precipitation", "precipitationCal")) -> pd.DataFrame:
-    """One year of area-weighted daily IMERG Early per sub-basin (server-side OPeNDAP subset)."""
+def _open_granule_box(link: str, bbox, session, tmp: Path, var_hint=("precipitation", "precipitationCal")):
+    """Try server-side OPeNDAP subset first; fall back to streaming the single ~5 MB .nc4 to tmp."""
     import xarray as xr
+    last_err = None
+    for opener in ("dap", "https"):
+        tmp_nc = None
+        try:
+            if opener == "dap":
+                ds = xr.open_dataset(to_dap(link), engine="pydap", session=session)
+            else:
+                tmp_nc = tmp / Path(link).name
+                if not tmp_nc.exists():
+                    with session.get(link, stream=True, timeout=60) as r:
+                        r.raise_for_status()
+                        with tmp_nc.open("wb") as f:
+                            for ch in r.iter_content(1 << 20):
+                                f.write(ch)
+                ds = xr.open_dataset(tmp_nc)
+            v = next((k for k in var_hint if k in ds.data_vars), next(iter(ds.data_vars)))
+            la = "lat" if "lat" in ds.coords else "latitude"
+            lo = "lon" if "lon" in ds.coords else "longitude"
+            da = ds[v].isel(time=0) if "time" in ds[v].dims else ds[v].squeeze(drop=True)
+            box = da.sel({la: slice(bbox[1] - 0.25, bbox[3] + 0.25), lo: slice(bbox[0] - 0.25, bbox[2] + 0.25)})
+            if box.sizes.get(la, 0) == 0:
+                box = da.sel({la: slice(bbox[3] + 0.25, bbox[1] - 0.25), lo: slice(bbox[0] - 0.25, bbox[2] + 0.25)})
+            box = box.sortby(la, ascending=False).sortby(lo, ascending=True).transpose(la, lo)
+            vals = box.values.astype(float)
+            lats, lons = box[la].values, box[lo].values
+            ds.close()
+            return vals, lats, lons
+        except Exception as e:
+            last_err = e
+        finally:
+            if tmp_nc is not None and tmp_nc.exists():
+                tmp_nc.unlink(missing_ok=True)
+    raise RuntimeError(f"IMERG open failed for {link}: {last_err}")
+
+
+def beas_year(year: int, bbox, gdf, session, tmp: Path, var_hint=("precipitation", "precipitationCal"), max_workers: int = 6) -> pd.DataFrame:
+    """One year of area-weighted daily IMERG Early per sub-basin (OPeNDAP + HTTPS fallback)."""
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
     ids = gdf["id"].astype(int).tolist()
     rows = {sid: {} for sid in ids}
     granules = _search(year, bbox)
     if not granules:
         return pd.DataFrame()
-    w = None
-    for g in granules:
+
+    tmp = Path(tmp)
+    tmp.mkdir(parents=True, exist_ok=True)
+    tls = threading.local()
+    lock = threading.Lock()
+    state = {"w": None, "first_err": None}
+
+    def _sess():
+        if not hasattr(tls, "s"):
+            import earthaccess
+            tls.s = earthaccess.get_requests_https_session() if session is None else session
+        return tls.s
+
+    def _one(g):
         links = [l for l in g.data_links() if l.endswith(".nc4")]
         if not links:
-            continue
+            return None
         try:
             date = _granule_date(g, links[0])
-            ds = xr.open_dataset(to_dap(links[0]), engine="pydap", session=session)
-            v = next((k for k in var_hint if k in ds.data_vars), next(iter(ds.data_vars)))
-            la, lo = ("lat" if "lat" in ds.coords else "latitude"), ("lon" if "lon" in ds.coords else "longitude")
-            da = ds[v]
-            if "time" in da.dims:
-                da = da.isel(time=0)
-            else:
-                da = da.squeeze(drop=True)
-            box = da.sel({la: slice(bbox[1] - 0.25, bbox[3] + 0.25), lo: slice(bbox[0] - 0.25, bbox[2] + 0.25)})
-            box = box.sortby(la, ascending=False).sortby(lo, ascending=True).transpose(la, lo)
-            sub = box.values.astype(float)
-            if w is None:
-                w2, _, _ = pixel_weights(gdf, box[la].values, box[lo].values)
-                w = w2.reshape(len(gdf), *sub.shape)
+            sub, lats, lons = _open_granule_box(links[0], bbox, _sess(), tmp, var_hint=var_hint)
+            with lock:
+                if state["w"] is None:
+                    w2, _, _ = pixel_weights(gdf, lats, lons)
+                    state["w"] = w2.reshape(len(gdf), *sub.shape)
+                w = state["w"]
             valid = np.isfinite(sub) & (sub >= 0)
             denom = (w * valid).sum(axis=(1, 2))
             num = (w * np.where(valid, sub, 0.0)).sum(axis=(1, 2))
-            for i, sid in enumerate(ids):
-                rows[sid][date] = float(num[i] / denom[i]) if denom[i] > 0 else np.nan
-            ds.close()
-        except Exception:
+            return date, [float(num[i] / denom[i]) if denom[i] > 0 else np.nan for i in range(len(ids))]
+        except Exception as e:
+            with lock:
+                if state["first_err"] is None:
+                    state["first_err"] = repr(e)
+            return None
+
+    if max_workers <= 1:
+        results = [_one(g) for g in granules]
+    else:
+        with ThreadPoolExecutor(max_workers=max_workers) as ex:
+            results = list(ex.map(_one, granules))
+    for item in results:
+        if item is None:
             continue
+        date, vals = item
+        for sid, val in zip(ids, vals):
+            rows[sid][date] = val
+    if not any(rows.values()) and state["first_err"]:
+        raise RuntimeError(f"All IMERG {year} granules failed; first error: {state['first_err']}")
     frames = [pd.DataFrame({"date": list(r), "subbasin_id": sid, "imerg_early_mm": list(r.values())}) for sid, r in rows.items() if r]
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
