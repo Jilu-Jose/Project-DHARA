@@ -6,7 +6,7 @@ HRES coordinate:                  date = forecast issue day, lead_time = [1 day,
 Variables used:
   hres_total_precipitation   [mm day-1] at lead_time 1 and 2
   hres_temperature_2m        [°C]       at lead_time 0 (day-of issuance, used as "analysis")
-  imerg_total_precipitation  [mm day-1] from IMERG product (nowcast, lead 0)
+  imerg_precipitation        [mm day-1] from IMERG product (nowcast, lead 0)
 
 Himalayan basin shortlist: Indus window lat 29–36N / lon 70–82E, elevation ≥ 1500 m, capped to
 MAX_BASINS.  Requires the core Caravan attributes file (from Zenodo 6578598 remotezip or any
@@ -30,7 +30,7 @@ import numpy as np
 import pandas as pd
 
 GCS_ROOT = "gs://caravan-multimet/v1.1"
-PRODUCTS = {"HRES": "hres_total_precipitation", "IMERG": "imerg_total_precipitation"}
+PRODUCTS = {"HRES": "hres_total_precipitation", "IMERG": "imerg_precipitation"}
 TEMP_BAND = "hres_temperature_2m"
 HRES_START = "2016-01-01"
 HRES_END = "2024-09-30"
