@@ -43,6 +43,7 @@ def make_client(tmp_path, monkeypatch, **env):
         "SECRET_KEY": "test-secret-test-secret-test-secret-123",
         "ADMIN_EMAIL": TEST_ADMIN_EMAIL,
         "ADMIN_PASSWORD": TEST_ADMIN_PASSWORD,
+        "DEMO_MODE": "false",   # tests always run in production mode
     }
     base.update(env)
     for k, v in base.items():

@@ -58,7 +58,7 @@ def compute(db: Session, s: Settings, issued_at: datetime, create_alerts: bool =
     bundle = get_bundle(s)
     watch, warning = thresholds(s, bundle)
     try:
-        res = get_provider().get(sbs, issued_at)
+        res = get_provider(s.demo_mode).get(sbs, issued_at)
     except NoLiveFeed as e:
         db.add(PipelineRun(issued_at=issued_at, status="error", completeness=0, duration_s=time.time() - t0, sources={}, message=str(e)))
         audit.log(db, actor, "pipeline.error", "pipeline", issued_at.isoformat(), {"error": str(e)})

@@ -41,7 +41,7 @@ def status(db: Session = Depends(get_db), s: Settings = Depends(get_settings)):
     area = 0.0
     for r in db.execute(select(SubBasin)).scalars():
         area += float(r.props.get("area_km2") or 0)
-    return {"version": s.app_version, "demo_mode": False, "now": iso(utcnow()),
+    return {"version": s.app_version, "demo_mode": s.demo_mode, "now": iso(utcnow()),
             "basin": {"name": "Beas basin upstream of Pandoh Dam", "area_km2": round(area) if area else 5278, "n_subbasins": n_sb},
             "model": {"name": b.name if b else "rule-b1", "version": b.version if b else "none", "mode": b.mode if b else "rule", "trained_at": b.trained_at if b else None},
             "last_run": None if not run else {"issued_at": iso(run.issued_at), "status": run.status, "completeness": round(run.completeness, 3), "duration_s": round(run.duration_s, 2)},

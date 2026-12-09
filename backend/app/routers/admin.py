@@ -31,6 +31,20 @@ def pipeline_run(db: Session = Depends(get_db), user: User = Depends(require("ad
     return run_pipeline(db, s, actor=user.email)
 
 
+@router.post("/demo/reseed")
+def demo_reseed(db: Session = Depends(get_db), user: User = Depends(require("admin")), s: Settings = Depends(get_settings)):
+    """Demo only: wipe and re-seed synthetic data to refresh the UI with new timestamps."""
+    if not s.demo_mode:
+        raise HTTPException(403, "Only available in DEMO_MODE")
+    from ..models import Alert, AuditLog, FeatureSnapshot, FloodEvent, Forecast, PipelineRun, ThresholdConfig
+    from ..demo_seed import seed_demo
+    for model in (Alert, FeatureSnapshot, Forecast, PipelineRun, FloodEvent, ThresholdConfig, AuditLog):
+        db.query(model).delete()
+    db.commit()
+    seed_demo(db, s)
+    return {"status": "reseeded"}
+
+
 class ThresholdIn(BaseModel):
     subbasin_id: int | None = None
     watch: float = Field(gt=0.0, lt=1.0)

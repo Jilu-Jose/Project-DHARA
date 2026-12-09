@@ -10,6 +10,9 @@ log = logging.getLogger("dhara.seed")
 
 
 def check_production_safety(s: Settings) -> None:
+    if s.demo_mode:
+        log.info("DEMO_MODE is ON — skipping production safety checks")
+        return
     problems = []
     if s.secret_key == DEFAULT_SECRET or len(s.secret_key) < 32:
         problems.append("SECRET_KEY must be set to a random string of >= 32 chars")
@@ -37,6 +40,10 @@ def load_subbasins(db: Session, path, replace: bool = False) -> int:
 
 
 def seed(db: Session, s: Settings) -> None:
+    from .demo_seed import seed_demo
+    if s.demo_mode:
+        seed_demo(db, s)
+        return
     if db.scalar(select(func.count()).select_from(SubBasin)) == 0:
         if s.geojson_file and s.geojson_file.is_file():
             n = load_subbasins(db, s.geojson_file)

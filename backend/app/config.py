@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     app_version: str = "1.0.0"
+    demo_mode: bool = False          # DEMO_MODE=true  → synthetic data, no live feeds
     database_url: str = "sqlite:///./dhara.db"
     secret_key: str = DEFAULT_SECRET
     access_token_minutes: int = 480
@@ -25,7 +26,7 @@ class Settings(BaseSettings):
     runoff_severe_pct: float = 90.0
     # users (set ADMIN_EMAIL / ADMIN_PASSWORD)
     admin_email: str = "admin@dhara.local"
-    admin_password: str = ""
+    admin_password: str = "dhara-demo-2024!"   # overridden by ADMIN_PASSWORD env var
     # dispatch channels
     sender_id: str = "dhara@localhost"
     webhook_url: str = ""
